@@ -1,0 +1,11 @@
+/target/
+data/
+.env
+*.log
+*.deb
+.impeccable/
+.hallmark/
+design-system/
+PRODUCT.md
+DESIGN.md
+

@@ -1,0 +1,42 @@
+/* Hallmark · shape: app screen · genre: atmospheric · theme: custom (LumenVault Obsidian) · v2.0.0 */
+/* Critique: Obsidian exhibition darkroom with flag-amber focus pins, crisp 4px spacing, solid surface hierarchy, zero glass blur over WebGL. */
+:root {
+  /* Palette: Obsidian Darkroom + Tungsten Amber */
+  --color-ground: #07080a;
+  --color-surface: #0e1015;
+  --color-surface-elevated: #151821;
+  --color-backdrop: rgba(4, 5, 7, 0.76);
+  --color-backdrop-strong: rgba(4, 5, 7, 0.86);
+
+  --color-ink: #f4f5f8;
+  --color-ink-muted: #9aa3b4;
+  --color-ink-subtle: #667085;
+
+  --color-border: #222734;
+  --color-border-strong: #32394a;
+
+  --color-accent: #ff642e;
+  --color-accent-hover: #ff7a4a;
+  --color-accent-ink: #07080a;
+  --color-accent-soft: rgba(255, 100, 46, 0.14);
+
+  --color-success: #2dd48f;
+  --color-danger: #f05252;
+
+  /* Typography */
+  --font-display: 'Archivo', 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Spacing & Radii */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  /* Elevation & Motion */
+  --shadow-modal: 0 20px 48px rgba(0, 0, 0, 0.6);
+  --dur-fast: 150ms;
+  --dur-normal: 240ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}

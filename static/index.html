@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LumenVault 3D: Kho Lưu Trữ Ảnh & Video Không Gian 3D</title>
+    <meta
+      name="description"
+      content="Ứng dụng web Rust tải lên và trình chiếu ảnh, video dung lượng lớn trong không gian 3D tương tác."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Be+Vietnam+Pro:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/static/css/tokens.css" />
+    <link rel="stylesheet" href="/static/css/app.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/static/vendor/three/three.module.min.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <main class="app-shell">
+      <!-- Three.js Spatial Stage -->
+      <div class="stage-canvas-wrap" id="stageWrap">
+        <canvas id="vaultCanvas" aria-label="Sân khấu triển lãm ảnh và video 3D"></canvas>
+      </div>
+
+      <!-- Top Command Rail -->
+      <header class="top-rail">
+        <div class="brand-lockup">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+              <path d="M12 12l8-4.5" />
+              <path d="M12 12v9" />
+              <path d="M12 12L4 7.5" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="brand-title">LumenVault 3D</h1>
+            <p class="brand-sub">Kho ảnh &amp; video Rust</p>
+          </div>
+        </div>
+
+        <nav class="rail-controls" aria-label="Bộ lọc và chế độ hiển thị">
+          <div class="segmented" role="group" aria-label="Lọc loại tệp">
+            <button class="seg-btn is-active" data-filter="all" type="button">Tất cả</button>
+            <button class="seg-btn" data-filter="image" type="button">Ảnh</button>
+            <button class="seg-btn" data-filter="video" type="button">Video</button>
+          </div>
+
+          <div class="segmented" role="group" aria-label="Bố cục không gian">
+            <button class="seg-btn is-active" data-layout="ring" type="button">Vòng 3D</button>
+            <button class="seg-btn" data-layout="helix" type="button">Xoắn ốc</button>
+            <button class="seg-btn" data-layout="wall" type="button">Tường 3D</button>
+            <button class="seg-btn" data-layout="grid" type="button">Lưới</button>
+          </div>
+
+          <div class="search-box">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <label for="searchInput" class="sr-only">Tìm tên ảnh hoặc video</label>
+            <input
+              id="searchInput"
+              class="search-input"
+              type="search"
+              placeholder="Tìm tên tệp..."
+              autocomplete="off"
+            />
+          </div>
+        </nav>
+
+        <div class="rail-actions">
+          <button id="authBtn" class="btn" type="button" title="Mở khóa quyền tải lên và xóa">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" />
+              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            </svg>
+            <span id="authBtnLabel">Mở khóa PIN</span>
+          </button>
+          <button id="openUploadBtn" class="btn btn-primary" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+            <span>Tải lên</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Grid Fallback Overlay -->
+      <section class="grid-overlay" id="gridOverlay" aria-label="Danh sách dạng lưới" hidden>
+        <div class="media-grid" id="mediaGrid"></div>
+      </section>
+
+      <!-- Empty Stage Callout -->
+      <section class="stage-empty" id="emptyState" hidden>
+        <h2>Kho 3D chưa có tệp nào</h2>
+        <p id="emptyDesc">
+          Mở khóa bằng mã PIN quản trị rồi kéo thả ảnh hoặc video vào để dựng không gian trưng bày 3D.
+        </p>
+        <button id="emptyActionBtn" class="btn btn-primary" type="button">Tải lên ảnh / video</button>
+      </section>
+
+      <!-- Hover Label in 3D Viewport -->
+      <div class="hover-hud" id="hoverHud" hidden>
+        <span id="hoverTitle"></span>
+        <span class="mono-num" id="hoverMeta"></span>
+      </div>
+
+      <!-- Bottom Telemetry & Camera Controls -->
+      <footer class="bottom-dock">
+        <div class="dock-group">
+          <span class="mono-num" id="statsText">0 tệp (0 B)</span>
+          <span class="dock-hint">Kéo để xoay 3D, cuộn để thu phóng, bấm thẻ để mở xem</span>
+        </div>
+        <div class="dock-group">
+          <button id="prevBtn" class="btn btn-icon" type="button" title="Tệp trước (Mũi tên trái)" aria-label="Tệp trước">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <polyline points="15 18 9 12 15 6" />
+            </svg>
+          </button>
+          <button id="nextBtn" class="btn btn-icon" type="button" title="Tệp tiếp theo (Mũi tên phải)" aria-label="Tệp tiếp theo">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
+          </button>
+          <button id="resetCamBtn" class="btn" type="button" title="Đặt lại góc camera">Đặt lại góc</button>
+        </div>
+      </footer>
+
+      <!-- Upload Slide Drawer -->
+      <div class="drawer-backdrop" id="uploadBackdrop" hidden>
+        <aside class="upload-drawer" role="dialog" aria-modal="true" aria-labelledby="uploadTitle">
+          <div class="panel-header">
+            <h2 id="uploadTitle">Tải lên Ảnh &amp; Video</h2>
+            <button id="closeUploadBtn" class="btn btn-icon" type="button" aria-label="Đóng bảng tải lên">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+            </button>
+          </div>
+
+          <div>
+            <label for="customTitleInput" class="field-label">Tiêu đề tùy chọn (để trống sẽ lấy tên file)</label>
+            <input id="customTitleInput" class="text-input" type="text" placeholder="Ví dụ: Cảnh quay 4K đêm..." />
+          </div>
+
+          <div class="dropzone" id="dropzone">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+            <p>Kéo thả nhiều ảnh (JPG, PNG, WEBP, GIF, AVIF) hoặc video (MP4, WEBM, MOV, MKV) vào đây</p>
+            <input
+              id="fileInput"
+              type="file"
+              multiple
+              accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/bmp,video/mp4,video/webm,video/quicktime,video/x-matroska,video/ogg,.mov,.mkv,.m4v"
+              hidden
+            />
+            <button id="pickFilesBtn" class="btn btn-primary" type="button">Chọn tệp từ máy</button>
+          </div>
+
+          <p class="field-label mono-num" id="uploadCapNote">
+            Hỗ trợ upload chia nhỏ 8 MB/chunk (vượt giới hạn 100 MB của Cloudflare Tunnel).
+          </p>
+
+          <div class="queue-list" id="uploadQueue"></div>
+        </aside>
+      </div>
+
+      <!-- Theater Media Viewer Dialog -->
+      <dialog id="theaterDialog" class="vault-dialog" aria-labelledby="theaterTitle">
+        <div class="theater-layout">
+          <div class="theater-stage" id="theaterStage"></div>
+          <div class="theater-sidebar">
+            <div class="panel-header">
+              <h2 id="theaterTitle">Chi tiết tệp</h2>
+              <button id="closeTheaterBtn" class="btn btn-icon" type="button" aria-label="Đóng trình xem">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </button>
+            </div>
+
+            <ul class="spec-list" id="theaterSpecs"></ul>
+
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <button id="copyUrlBtn" class="btn" type="button">Sao chép link trực tiếp</button>
+              <a id="downloadLink" class="btn" href="#" download>Tải xuống bản gốc</a>
+            </div>
+
+            <div id="adminMediaActions" style="display: flex; flex-direction: column; gap: 10px; margin-top: auto" hidden>
+              <div>
+                <label for="renameInput" class="field-label">Đổi tên hiển thị</label>
+                <div style="display: flex; gap: 8px">
+                  <input id="renameInput" class="text-input" type="text" maxlength="140" />
+                  <button id="saveRenameBtn" class="btn" type="button">Lưu</button>
+                </div>
+              </div>
+              <button id="deleteMediaBtn" class="btn btn-danger" type="button">Xóa tệp khỏi kho</button>
+            </div>
+          </div>
+        </div>
+      </dialog>
+
+      <!-- Admin PIN Unlock Dialog -->
+      <dialog id="pinDialog" class="vault-dialog pin-dialog" aria-labelledby="pinTitle">
+        <form id="pinForm" method="dialog">
+          <div class="panel-header" style="margin-bottom: 12px">
+            <h2 id="pinTitle">Mở khóa quyền quản trị</h2>
+            <button id="closePinBtn" class="btn btn-icon" type="button" aria-label="Đóng">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+            </button>
+          </div>
+          <label for="pinInput" class="field-label">Nhập mã PIN (`VAULT_PIN` trên server) để tải lên, đổi tên hoặc xóa tệp:</label>
+          <input
+            id="pinInput"
+            class="text-input mono-num"
+            type="password"
+            inputmode="numeric"
+            placeholder="Nhập mã PIN..."
+            required
+          />
+          <p id="pinError" class="error-text" hidden></p>
+          <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px">
+            <button id="cancelPinBtn" class="btn" type="button">Hủy</button>
+            <button id="submitPinBtn" class="btn btn-primary" type="submit">Xác nhận</button>
+          </div>
+        </form>
+      </dialog>
+
+      <div id="toastBanner" class="toast-banner" role="status" aria-live="polite" hidden></div>
+    </main>
+
+    <script type="module" src="/static/js/app.js"></script>
+  </body>
+</html>
