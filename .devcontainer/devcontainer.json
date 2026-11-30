@@ -1,0 +1,18 @@
+{
+  "name": "LumenVault 3D (Rust 3080)",
+  "image": "mcr.microsoft.com/devcontainers/rust:1-bookworm",
+  "forwardPorts": [3080],
+  "portsAttributes": {
+    "3080": {
+      "label": "LumenVault 3D Web + API",
+      "onAutoForward": "openBrowser"
+    }
+  },
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "postAttachCommand": "if [ -n \"$CODESPACE_NAME\" ] && command -v gh >/dev/null 2>&1; then gh codespace ports visibility 3080:public -c \"$CODESPACE_NAME\" >/dev/null 2>&1 || true; fi",
+  "customizations": {
+    "vscode": {
+      "extensions": ["rust-lang.rust-analyzer", "tamasfe.even-better-toml"]
+    }
+  }
+}

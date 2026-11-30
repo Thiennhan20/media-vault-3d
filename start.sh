@@ -212,6 +212,15 @@ if [ "$DISABLE_TUNNEL" != "1" ]; then
   fi
 fi
 
+CODESPACE_PUBLIC_URL=""
+if [ -n "${CODESPACE_NAME:-}" ]; then
+  DOMAIN_SUFFIX="${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}"
+  CODESPACE_PUBLIC_URL="https://${CODESPACE_NAME}-${PORT}.${DOMAIN_SUFFIX}"
+  if command -v gh >/dev/null 2>&1; then
+    gh codespace ports visibility "${PORT}:public" -c "$CODESPACE_NAME" >/dev/null 2>&1 || true
+  fi
+fi
+
 echo ""
 echo "================================================================"
 echo " LumenVault 3D dang chay (Port :${PORT})"
@@ -219,6 +228,9 @@ echo "----------------------------------------------------------------"
 echo " Che do Tunnel: ${TUNNEL_MODE}"
 if [ -n "$PUBLIC_URL" ]; then
   echo " Link truy cap: ${PUBLIC_URL}"
+fi
+if [ -n "$CODESPACE_PUBLIC_URL" ]; then
+  echo " Codespaces:    ${CODESPACE_PUBLIC_URL}"
 fi
 echo " Local URL:     http://127.0.0.1:${PORT}"
 echo " Health API:    http://127.0.0.1:${PORT}/api/health"
