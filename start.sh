@@ -147,27 +147,32 @@ done
 PUBLIC_URL=""
 TUNNEL_MODE="Local Only"
 
+CF_PROTO_ARGS=()
+if [ -n "${http_proxy:-}${https_proxy:-}${HTTP_PROXY:-}${HTTPS_PROXY:-}" ]; then
+  CF_PROTO_ARGS+=(--protocol http2)
+fi
+
 if [ "$DISABLE_TUNNEL" != "1" ]; then
   if [ -n "${CF_TUNNEL_TOKEN:-}" ]; then
     if CF_BIN="$(ensure_cloudflared)"; then
       echo "[lumenvault] Starting Cloudflare Named Tunnel..."
-      "$CF_BIN" tunnel --no-autoupdate run --token "$CF_TUNNEL_TOKEN" >/tmp/tunnel.log 2>&1 &
+      "$CF_BIN" tunnel --no-autoupdate "${CF_PROTO_ARGS[@]}" run --token "$CF_TUNNEL_TOKEN" >/tmp/tunnel.log 2>&1 &
       TUNNEL_PID=$!
       TUNNEL_MODE="Cloudflare Named Tunnel (Fixed Domain)"
       PUBLIC_URL="Check your Public Hostname in Cloudflare Zero Trust Dashboard"
     fi
   elif [ -n "${NGROK_AUTHTOKEN:-}" ]; then
     if NGROK_BIN="$(ensure_ngrok)"; then
-      "$NGROK_BIN" config add-authtoken "$NGROK_AUTHTOKEN" >/dev/null 2>&1 || true
+      "$NGROK_BIN" config add-authtoken "$NGROK_AUTHTOKEN" >/tmp/tunnel.log 2>&1 || true
       if [ -n "${NGROK_DOMAIN:-}" ]; then
         echo "[lumenvault] Starting Ngrok Static Domain (${NGROK_DOMAIN})..."
-        "$NGROK_BIN" http "http://127.0.0.1:${PORT}" --domain="$NGROK_DOMAIN" --log=/tmp/tunnel.log --log-format=logfmt >/dev/null 2>&1 &
+        "$NGROK_BIN" http "http://127.0.0.1:${PORT}" --url="https://${NGROK_DOMAIN}" --log=/tmp/tunnel.log --log-format=logfmt >>/tmp/tunnel.log 2>&1 &
         TUNNEL_PID=$!
         TUNNEL_MODE="Ngrok Static Domain (Fixed Domain)"
         PUBLIC_URL="https://${NGROK_DOMAIN}"
       else
         echo "[lumenvault] Starting Ngrok Dynamic Tunnel..."
-        "$NGROK_BIN" http "http://127.0.0.1:${PORT}" --log=/tmp/tunnel.log --log-format=logfmt >/dev/null 2>&1 &
+        "$NGROK_BIN" http "http://127.0.0.1:${PORT}" --log=/tmp/tunnel.log --log-format=logfmt >>/tmp/tunnel.log 2>&1 &
         TUNNEL_PID=$!
         TUNNEL_MODE="Ngrok Dynamic Tunnel"
         for _ in $(seq 1 25); do
@@ -180,14 +185,27 @@ if [ "$DISABLE_TUNNEL" != "1" ]; then
   else
     if CF_BIN="$(ensure_cloudflared)"; then
       echo "[lumenvault] Opening Cloudflare Quick Tunnel -> http://127.0.0.1:${PORT}..."
-      "$CF_BIN" tunnel --no-autoupdate --url "http://127.0.0.1:${PORT}" >/tmp/tunnel.log 2>&1 &
+      "$CF_BIN" tunnel --no-autoupdate "${CF_PROTO_ARGS[@]}" --url "http://127.0.0.1:${PORT}" >/tmp/tunnel.log 2>&1 &
       TUNNEL_PID=$!
       TUNNEL_MODE="Cloudflare Quick Tunnel (Temporary Test URL)"
       for _ in $(seq 1 30); do
+        if ! kill -0 "$TUNNEL_PID" 2>/dev/null; then
+          break
+        fi
         PUBLIC_URL="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/tunnel.log 2>/dev/null | head -n 1 || true)"
         [ -n "$PUBLIC_URL" ] && break
         sleep 0.5
       done
+    fi
+  fi
+
+  if [ -n "$TUNNEL_PID" ]; then
+    sleep 1
+    if ! kill -0 "$TUNNEL_PID" 2>/dev/null; then
+      echo "[lumenvault] WARNING: Tunnel process exited! See /tmp/tunnel.log:" >&2
+      tail -n 25 /tmp/tunnel.log >&2 || true
+      TUNNEL_MODE="Tunnel Failed (See /tmp/tunnel.log)"
+      PUBLIC_URL=""
     fi
   fi
 fi
