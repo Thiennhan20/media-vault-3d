@@ -1,9 +1,10 @@
 use crate::auth::{extract_bearer_token, AuthManager};
 use crate::models::{
-    AppConfigPublic, MediaListQuery, RenameRequest, UnlockRequest, UnlockResponse,
-    UploadInitRequest, UploadInitResponse,
+    AppConfigPublic, MediaKind, MediaListQuery, RenameRequest, StreamFileQuery, UnlockRequest,
+    UnlockResponse, UploadInitRequest, UploadInitResponse,
 };
 use crate::storage::{StorageError, VaultStorage};
+use crate::transcode::VideoTranscoder;
 use axum::{
     body::{Body, Bytes},
     extract::{DefaultBodyLimit, Multipart, Path, Query, State},
@@ -21,10 +22,13 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, SeekFrom};
 use tokio_util::io::ReaderStream;
 use tower_http::{cors::CorsLayer, services::ServeDir, trace::TraceLayer};
 
+const STREAM_BUFFER_BYTES: usize = 256 * 1024;
+
 #[derive(Clone)]
 pub struct AppState {
     pub storage: Arc<VaultStorage>,
     pub auth: Arc<AuthManager>,
+    pub transcoder: Arc<VideoTranscoder>,
     pub static_dir: PathBuf,
 }
 
@@ -146,6 +150,7 @@ async fn get_config(State(state): State<AppState>) -> impl IntoResponse {
     Json(AppConfigPublic {
         pin_required: true,
         using_default_pin: state.auth.using_default_pin(),
+        ffmpeg_available: state.transcoder.is_available(),
         chunk_size_bytes: state.storage.chunk_size_bytes(),
         max_upload_bytes: state.storage.max_upload_bytes(),
         total_items,
@@ -183,7 +188,11 @@ async fn list_media(
 ) -> impl IntoResponse {
     let res = state
         .storage
-        .list_media(query.kind.as_deref(), query.q.as_deref())
+        .list_media(
+            query.kind.as_deref(),
+            query.q.as_deref(),
+            query.sort.as_deref(),
+        )
         .await;
     Json(res)
 }
@@ -242,6 +251,11 @@ async fn upload_complete(
 ) -> Result<impl IntoResponse, ApiError> {
     require_auth(&state, &headers).await?;
     let item = state.storage.complete_upload(&upload_id).await?;
+    if item.media_type == MediaKind::Video {
+        state
+            .transcoder
+            .enqueue(Arc::clone(&state.storage), item.id.clone());
+    }
     Ok((StatusCode::CREATED, Json(item)))
 }
 
@@ -286,6 +300,11 @@ async fn upload_direct_multipart(
         .storage
         .store_direct_file(&filename, content_type.as_deref(), title_hint.as_deref(), &bytes)
         .await?;
+    if item.media_type == MediaKind::Video {
+        state
+            .transcoder
+            .enqueue(Arc::clone(&state.storage), item.id.clone());
+    }
     Ok((StatusCode::CREATED, Json(item)))
 }
 
@@ -323,7 +342,7 @@ async fn serve_thumb(
         .await
         .map_err(|e| ApiError::Internal(format!("Lỗi đọc metadata thumbnail: {e}")))?;
 
-    let stream = ReaderStream::new(file);
+    let stream = ReaderStream::with_capacity(file, STREAM_BUFFER_BYTES);
     let mut res = Response::new(Body::from_stream(stream));
     *res.status_mut() = StatusCode::OK;
     insert_media_headers(res.headers_mut(), &mime_type, meta.len(), "public, max-age=86400");
@@ -334,8 +353,12 @@ async fn stream_media_file(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<String>,
+    Query(query): Query<StreamFileQuery>,
 ) -> Result<Response, ApiError> {
-    let (item, path) = state.storage.resolve_media_path(&id).await?;
+    let (mime_type, path) = state
+        .storage
+        .resolve_media_path_for_quality(&id, query.quality.as_deref())
+        .await?;
     let mut file = File::open(&path)
         .await
         .map_err(|e| ApiError::Internal(format!("Không mở được file media: {e}")))?;
@@ -356,12 +379,12 @@ async fn stream_media_file(
             .await
             .map_err(|e| ApiError::Internal(format!("Lỗi tua vị trí file: {e}")))?;
 
-        let stream = ReaderStream::new(file.take(chunk_len));
+        let stream = ReaderStream::with_capacity(file.take(chunk_len), STREAM_BUFFER_BYTES);
         let mut res = Response::new(Body::from_stream(stream));
         *res.status_mut() = StatusCode::PARTIAL_CONTENT;
         insert_media_headers(
             res.headers_mut(),
-            &item.mime_type,
+            &mime_type,
             chunk_len,
             "public, max-age=3600",
         );
@@ -371,12 +394,12 @@ async fn stream_media_file(
         return Ok(res);
     }
 
-    let stream = ReaderStream::new(file);
+    let stream = ReaderStream::with_capacity(file, STREAM_BUFFER_BYTES);
     let mut res = Response::new(Body::from_stream(stream));
     *res.status_mut() = StatusCode::OK;
     insert_media_headers(
         res.headers_mut(),
-        &item.mime_type,
+        &mime_type,
         total_len,
         "public, max-age=3600",
     );

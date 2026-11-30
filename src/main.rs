@@ -2,6 +2,7 @@ mod auth;
 mod handlers;
 mod models;
 mod storage;
+mod transcode;
 
 #[cfg(test)]
 mod tests;
@@ -9,6 +10,7 @@ mod tests;
 use crate::auth::{load_dotenv_file, AuthManager};
 use crate::handlers::{build_router, AppState};
 use crate::storage::VaultStorage;
+use crate::transcode::VideoTranscoder;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
@@ -56,9 +58,15 @@ async fn main() {
         tracing::warn!("VAULT_PIN chưa được đặt; đang dùng mã PIN mặc định '1234'. Hãy đổi trong .env trước khi public!");
     }
 
+    let transcoder = Arc::new(VideoTranscoder::detect());
+    if !transcoder.is_available() {
+        tracing::warn!("ffmpeg chưa cài đặt; video sẽ chỉ phát bản gốc.");
+    }
+
     let state = AppState {
         storage,
         auth,
+        transcoder,
         static_dir: static_dir.clone(),
     };
 

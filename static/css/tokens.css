@@ -1,42 +1,72 @@
-/* Hallmark · shape: app screen · genre: atmospheric · theme: custom (LumenVault Obsidian) · v2.0.0 */
-/* Critique: Obsidian exhibition darkroom with flag-amber focus pins, crisp 4px spacing, solid surface hierarchy, zero glass blur over WebGL. */
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: custom (Drive Neutral) · v2.0.0 */
+/* Critique: Clean Google Drive-inspired surface hierarchy (light default, dark theater + optional dark shell), 4px scale, zero continuous WebGL overhead. */
 :root {
-  /* Palette: Obsidian Darkroom + Tungsten Amber */
-  --color-ground: #07080a;
-  --color-surface: #0e1015;
-  --color-surface-elevated: #151821;
-  --color-backdrop: rgba(4, 5, 7, 0.76);
-  --color-backdrop-strong: rgba(4, 5, 7, 0.86);
+  --color-shell: #f8fafd;
+  --color-surface: #ffffff;
+  --color-surface-hover: #f1f4f9;
+  --color-surface-active: #e8eef8;
+  --color-nav-active-bg: #c2e7ff;
+  --color-nav-active-ink: #001d35;
 
-  --color-ink: #f4f5f8;
-  --color-ink-muted: #9aa3b4;
-  --color-ink-subtle: #667085;
+  --color-ink: #1f1f1f;
+  --color-ink-muted: #5f6368;
+  --color-ink-subtle: #80868b;
 
-  --color-border: #222734;
-  --color-border-strong: #32394a;
+  --color-border: #e1e5ea;
+  --color-border-strong: #c4c9d0;
 
-  --color-accent: #ff642e;
-  --color-accent-hover: #ff7a4a;
-  --color-accent-ink: #07080a;
-  --color-accent-soft: rgba(255, 100, 46, 0.14);
+  --color-accent: #0b57d0;
+  --color-accent-hover: #0842a0;
+  --color-accent-ink: #ffffff;
+  --color-accent-soft: rgba(11, 87, 208, 0.1);
 
-  --color-success: #2dd48f;
-  --color-danger: #f05252;
+  --color-success: #146c2e;
+  --color-danger: #b3261e;
 
-  /* Typography */
-  --font-display: 'Archivo', 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+  --color-theater-bg: #0b0d12;
+  --color-theater-ink: #f4f5f8;
+  --color-backdrop: rgba(15, 18, 24, 0.56);
+  --color-backdrop-strong: rgba(7, 9, 13, 0.84);
+
   --font-sans: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+  --font-display: 'Archivo', 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-  /* Spacing & Radii */
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
   --radius-pill: 999px;
 
-  /* Elevation & Motion */
-  --shadow-modal: 0 20px 48px rgba(0, 0, 0, 0.6);
+  --shadow-card: 0 2px 6px rgba(15, 23, 42, 0.06);
+  --shadow-3d-hover: 0 14px 28px rgba(15, 23, 42, 0.14);
   --dur-fast: 150ms;
-  --dur-normal: 240ms;
+  --dur-normal: 220ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+[data-theme='dark'] {
+  --color-shell: #0e1015;
+  --color-surface: #151821;
+  --color-surface-hover: #1c202c;
+  --color-surface-active: #232938;
+  --color-nav-active-bg: #1e3a5f;
+  --color-nav-active-ink: #d3e3fd;
+
+  --color-ink: #e8eaed;
+  --color-ink-muted: #9aa0a6;
+  --color-ink-subtle: #70757a;
+
+  --color-border: #252a36;
+  --color-border-strong: #373e4f;
+
+  --color-accent: #8ab4f8;
+  --color-accent-hover: #aecbfa;
+  --color-accent-ink: #071324;
+  --color-accent-soft: rgba(138, 180, 248, 0.14);
+
+  --color-success: #81c995;
+  --color-danger: #f28b82;
+
+  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.32);
+  --shadow-3d-hover: 0 16px 32px rgba(0, 0, 0, 0.5);
 }

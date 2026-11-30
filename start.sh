@@ -76,6 +76,15 @@ ensure_rust() {
     [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
     export PATH="$HOME/.cargo/bin:$PATH"
   fi
+
+  if ! command -v ffmpeg >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+    echo "[lumenvault] Installing ffmpeg (adaptive video quality presets)..."
+    if [ "$(id -u)" -eq 0 ]; then
+      apt-get update -qq && apt-get install -y -qq ffmpeg >/dev/null 2>&1 || true
+    elif command -v sudo >/dev/null 2>&1; then
+      sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1 || true
+    fi
+  fi
 }
 
 ensure_cloudflared() {

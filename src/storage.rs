@@ -1,4 +1,7 @@
-use crate::models::{MediaItem, MediaKind, MediaListResponse, UploadInitRequest, UploadSession, VaultCatalog};
+use crate::models::{
+    MediaItem, MediaKind, MediaListResponse, UploadInitRequest, UploadSession, VaultCatalog,
+    VideoVariant,
+};
 use chrono::Utc;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -15,11 +18,12 @@ pub enum StorageError {
     Internal(String),
 }
 
-/// Manages disk files (`uploads/`, `thumbs/`, `chunks/`) and atomic `vault.json` catalog persistence.
+/// Manages disk files (`uploads/`, `thumbs/`, `variants/`, `chunks/`) and atomic `vault.json` catalog persistence.
 pub struct VaultStorage {
     root_dir: PathBuf,
     uploads_dir: PathBuf,
     thumbs_dir: PathBuf,
+    variants_dir: PathBuf,
     chunks_dir: PathBuf,
     catalog_path: PathBuf,
     catalog: RwLock<VaultCatalog>,
@@ -36,10 +40,11 @@ impl VaultStorage {
     ) -> Result<Self, StorageError> {
         let uploads_dir = root_dir.join("uploads");
         let thumbs_dir = root_dir.join("thumbs");
+        let variants_dir = root_dir.join("variants");
         let chunks_dir = root_dir.join("chunks");
         let catalog_path = root_dir.join("vault.json");
 
-        for dir in [&root_dir, &uploads_dir, &thumbs_dir, &chunks_dir] {
+        for dir in [&root_dir, &uploads_dir, &thumbs_dir, &variants_dir, &chunks_dir] {
             fs::create_dir_all(dir)
                 .await
                 .map_err(|e| StorageError::Internal(format!("Không thể tạo thư mục dữ liệu: {e}")))?;
@@ -59,6 +64,7 @@ impl VaultStorage {
             root_dir,
             uploads_dir,
             thumbs_dir,
+            variants_dir,
             chunks_dir,
             catalog_path,
             catalog: RwLock::new(catalog),
@@ -66,6 +72,14 @@ impl VaultStorage {
             chunk_size_bytes,
             max_upload_bytes,
         })
+    }
+
+    pub fn thumbs_dir(&self) -> &Path {
+        &self.thumbs_dir
+    }
+
+    pub fn variants_dir(&self) -> &Path {
+        &self.variants_dir
     }
 
     pub fn chunk_size_bytes(&self) -> u64 {
@@ -81,14 +95,19 @@ impl VaultStorage {
         compute_stats(&guard.items)
     }
 
-    pub async fn list_media(&self, kind_filter: Option<&str>, query: Option<&str>) -> MediaListResponse {
+    pub async fn list_media(
+        &self,
+        kind_filter: Option<&str>,
+        query: Option<&str>,
+        sort: Option<&str>,
+    ) -> MediaListResponse {
         let guard = self.catalog.read().await;
         let (total_items, image_count, video_count, total_bytes) = compute_stats(&guard.items);
         let q_lower = query
             .map(|s| s.trim().to_lowercase())
             .filter(|s| !s.is_empty());
 
-        let filtered = guard
+        let mut filtered: Vec<MediaItem> = guard
             .items
             .iter()
             .filter(|item| {
@@ -109,6 +128,12 @@ impl VaultStorage {
             })
             .cloned()
             .collect();
+
+        match sort.unwrap_or("newest") {
+            "name" => filtered.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase())),
+            "size" => filtered.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes)),
+            _ => {}
+        }
 
         MediaListResponse {
             items: filtered,
@@ -136,6 +161,28 @@ impl VaultStorage {
             return Err(StorageError::NotFound("Tệp gốc không tồn tại trên đĩa.".into()));
         }
         Ok((item, path))
+    }
+
+    pub async fn resolve_media_path_for_quality(
+        &self,
+        id: &str,
+        quality: Option<&str>,
+    ) -> Result<(String, PathBuf), StorageError> {
+        let item = self.get_media(id).await?;
+        if let Some(q) = quality.map(str::trim).filter(|q| !q.is_empty() && *q != "original") {
+            if let Some(variant) = item.variants.iter().find(|v| v.quality == q) {
+                let item_dir = safe_child_path(&self.variants_dir, id)?;
+                let variant_path = safe_child_path(&item_dir, &variant.file_name)?;
+                if fs::try_exists(&variant_path).await.unwrap_or(false) {
+                    return Ok(("video/mp4".to_string(), variant_path));
+                }
+            }
+        }
+        let path = safe_child_path(&self.uploads_dir, &item.storage_name)?;
+        if !fs::try_exists(&path).await.unwrap_or(false) {
+            return Err(StorageError::NotFound("Tệp gốc không tồn tại trên đĩa.".into()));
+        }
+        Ok((item.mime_type, path))
     }
 
     pub async fn resolve_thumb_path(&self, id: &str) -> Result<(String, PathBuf), StorageError> {
@@ -331,6 +378,12 @@ impl VaultStorage {
         let _ = fs::remove_dir_all(&session_dir).await;
         self.sessions.write().await.remove(upload_id);
 
+        let transcode_status = if session.media_type == MediaKind::Video {
+            Some("pending".to_string())
+        } else {
+            None
+        };
+
         let item = MediaItem {
             id: session.media_id,
             title: session.title,
@@ -343,6 +396,8 @@ impl VaultStorage {
             width: session.width,
             height: session.height,
             duration_sec: session.duration_sec,
+            variants: Vec::new(),
+            transcode_status,
             created_at: Utc::now().to_rfc3339(),
         };
 
@@ -370,6 +425,11 @@ impl VaultStorage {
             .map_err(|e| StorageError::Internal(format!("Không ghi được file lên đĩa: {e}")))?;
 
         let clean_orig = sanitize_display_filename(filename);
+        let transcode_status = if media_type == MediaKind::Video {
+            Some("pending".to_string())
+        } else {
+            None
+        };
         let item = MediaItem {
             id: media_id,
             title: normalize_title(title_hint, &clean_orig),
@@ -382,11 +442,63 @@ impl VaultStorage {
             width: None,
             height: None,
             duration_sec: None,
+            variants: Vec::new(),
+            transcode_status,
             created_at: Utc::now().to_rfc3339(),
         };
 
         self.insert_media_item(item.clone()).await?;
         Ok(item)
+    }
+
+    pub async fn update_video_metadata(
+        &self,
+        id: &str,
+        width: Option<u32>,
+        height: Option<u32>,
+        duration_sec: Option<f64>,
+        thumb_name: Option<String>,
+        transcode_status: Option<String>,
+    ) -> Result<(), StorageError> {
+        {
+            let mut guard = self.catalog.write().await;
+            let Some(item) = guard.items.iter_mut().find(|item| item.id == id) else {
+                return Err(StorageError::NotFound("Không tìm thấy tệp media.".into()));
+            };
+            if let Some(w) = width {
+                item.width = Some(w);
+            }
+            if let Some(h) = height {
+                item.height = Some(h);
+            }
+            if let Some(d) = duration_sec {
+                item.duration_sec = Some(d);
+            }
+            if let Some(t) = thumb_name {
+                item.thumb_name = Some(t);
+            }
+            if let Some(s) = transcode_status {
+                item.transcode_status = Some(s);
+            }
+        }
+        self.persist_catalog().await
+    }
+
+    pub async fn upsert_variant(&self, id: &str, variant: VideoVariant) -> Result<(), StorageError> {
+        {
+            let mut guard = self.catalog.write().await;
+            let Some(item) = guard.items.iter_mut().find(|item| item.id == id) else {
+                return Err(StorageError::NotFound("Không tìm thấy tệp media.".into()));
+            };
+            if let Some(existing) = item.variants.iter_mut().find(|v| v.quality == variant.quality) {
+                *existing = variant;
+            } else {
+                item.variants.push(variant);
+            }
+            // Keep variants sorted highest quality first (1080p -> 720p -> 480p -> 360p)
+            item.variants.sort_by(|a, b| b.height.cmp(&a.height));
+        }
+        self.persist_catalog().await
     }
 
     pub async fn rename_media(&self, id: &str, new_title: &str) -> Result<MediaItem, StorageError> {
@@ -426,6 +538,9 @@ impl VaultStorage {
             if let Ok(thumb_path) = safe_child_path(&self.thumbs_dir, thumb) {
                 let _ = fs::remove_file(thumb_path).await;
             }
+        }
+        if let Ok(var_dir) = safe_child_path(&self.variants_dir, &removed.id) {
+            let _ = fs::remove_dir_all(var_dir).await;
         }
         Ok(())
     }

@@ -8,6 +8,16 @@ pub enum MediaKind {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VideoVariant {
+    pub quality: String,
+    pub label: String,
+    pub width: u32,
+    pub height: u32,
+    pub size_bytes: u64,
+    pub file_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MediaItem {
     pub id: String,
     pub title: String,
@@ -20,6 +30,10 @@ pub struct MediaItem {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub duration_sec: Option<f64>,
+    #[serde(default)]
+    pub variants: Vec<VideoVariant>,
+    #[serde(default)]
+    pub transcode_status: Option<String>,
     pub created_at: String,
 }
 
@@ -32,6 +46,7 @@ pub struct VaultCatalog {
 pub struct AppConfigPublic {
     pub pin_required: bool,
     pub using_default_pin: bool,
+    pub ffmpeg_available: bool,
     pub chunk_size_bytes: u64,
     pub max_upload_bytes: u64,
     pub total_items: usize,
@@ -97,6 +112,12 @@ pub struct RenameRequest {
 pub struct MediaListQuery {
     pub kind: Option<String>,
     pub q: Option<String>,
+    pub sort: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct StreamFileQuery {
+    pub quality: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -107,4 +128,3 @@ pub struct MediaListResponse {
     pub video_count: usize,
     pub total_bytes: u64,
 }
-

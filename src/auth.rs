@@ -23,6 +23,7 @@ pub struct AuthManager {
 }
 
 impl AuthManager {
+    #[cfg(test)]
     pub fn new(configured_pin: Option<String>) -> Self {
         Self::with_session_file(configured_pin, None)
     }

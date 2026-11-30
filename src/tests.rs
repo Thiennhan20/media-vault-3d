@@ -1,6 +1,8 @@
 use crate::auth::AuthManager;
 use crate::handlers::{build_router, parse_byte_range, AppState};
+use crate::models::VideoVariant;
 use crate::storage::VaultStorage;
+use crate::transcode::VideoTranscoder;
 use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
 use http_body_util::BodyExt;
@@ -28,19 +30,25 @@ impl Drop for TempTestDir {
     }
 }
 
-async fn make_test_router(dir: &TempTestDir, pin: &str) -> axum::Router {
+async fn make_test_router_with_storage(dir: &TempTestDir, pin: &str) -> (axum::Router, Arc<VaultStorage>) {
     let storage = Arc::new(
         VaultStorage::init(dir.0.join("data"), 8, 10 * 1024 * 1024)
             .await
             .expect("init storage"),
     );
     let auth = Arc::new(AuthManager::new(Some(pin.to_string())));
+    let transcoder = Arc::new(VideoTranscoder::detect());
     let state = AppState {
-        storage,
+        storage: Arc::clone(&storage),
         auth,
+        transcoder,
         static_dir: dir.0.join("static"),
     };
-    build_router(state)
+    (build_router(state), storage)
+}
+
+async fn make_test_router(dir: &TempTestDir, pin: &str) -> axum::Router {
+    make_test_router_with_storage(dir, pin).await.0
 }
 
 async fn body_json(res: axum::response::Response) -> Value {
@@ -314,5 +322,63 @@ async fn chunked_upload_streams_byte_ranges_renames_and_deletes() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn quality_query_streams_matching_variant_with_byte_range() {
+    let dir = TempTestDir::new();
+    let (app, storage) = make_test_router_with_storage(&dir, "1234").await;
+
+    let item = storage
+        .store_direct_file("demo.mp4", Some("video/mp4"), Some("Multi Quality"), b"ORIGINAL_BYTES_0123")
+        .await
+        .expect("store original");
+
+    let var_dir = storage.variants_dir().join(&item.id);
+    std::fs::create_dir_all(&var_dir).unwrap();
+    std::fs::write(var_dir.join("480p.mp4"), b"480P_STREAM_DATA").unwrap();
+    storage
+        .upsert_variant(
+            &item.id,
+            VideoVariant {
+                quality: "480p".into(),
+                label: "480p Ổn định".into(),
+                width: 854,
+                height: 480,
+                size_bytes: 16,
+                file_name: "480p.mp4".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    // Selecting ?quality=480p streams the transcoded variant with 206 Partial Content
+    let res = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/files/{}?quality=480p", item.id))
+                .header(header::RANGE, "bytes=5-10")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+    let body = res.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(&body[..], b"STREAM");
+
+    // Unknown quality gracefully falls back to original file
+    let res_orig = app
+        .oneshot(
+            Request::get(format!("/api/files/{}?quality=999p", item.id))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_orig.status(), StatusCode::OK);
+    let orig_body = res_orig.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(&orig_body[..], b"ORIGINAL_BYTES_0123");
 }
 
