@@ -149,7 +149,9 @@ TUNNEL_MODE="Local Only"
 
 CF_PROTO_ARGS=()
 if [ -n "${http_proxy:-}${https_proxy:-}${HTTP_PROXY:-}${HTTPS_PROXY:-}" ]; then
-  CF_PROTO_ARGS+=(--protocol http2)
+  CF_PROTO_ARGS+=(--edge-ip-version 4 --protocol http2)
+else
+  CF_PROTO_ARGS+=(--edge-ip-version 4)
 fi
 
 if [ "$DISABLE_TUNNEL" != "1" ]; then
@@ -192,7 +194,7 @@ if [ "$DISABLE_TUNNEL" != "1" ]; then
         if ! kill -0 "$TUNNEL_PID" 2>/dev/null; then
           break
         fi
-        PUBLIC_URL="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/tunnel.log 2>/dev/null | head -n 1 || true)"
+        PUBLIC_URL="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/tunnel.log 2>/dev/null | grep -v '^https://api\.trycloudflare\.com$' | head -n 1 || true)"
         [ -n "$PUBLIC_URL" ] && break
         sleep 0.5
       done
