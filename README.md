@@ -41,10 +41,13 @@ Repo đã cấu hình sẵn [Dockerfile](./Dockerfile) (`port 7860`) và metadat
 
 ---
 
-### Cách 2: GitHub Codespaces (Chạy được cả link Codespaces HTTPS lẫn Ngrok Static Domain `*.ngrok-free.dev`)
+### Cách 2: GitHub Codespaces (Chạy liên tục với Watchdog + Auto-Start, hỗ trợ Ngrok Static Domain & link `*.app.github.dev`)
 
-1. Mở repo trên GitHub → bấm **Code → Codespaces → Create codespace on main** (đã có sẵn [`.devcontainer/devcontainer.json`](./.devcontainer/devcontainer.json) cho Rust & cổng `3080`).
-2. Tạo file `.env` trong Codespace (đổi `VAULT_PIN` và điền `NGROK_AUTHTOKEN` + `NGROK_DOMAIN` hoặc `CF_TUNNEL_TOKEN` nếu muốn dùng domain cố định):
+Đã cấu hình sẵn [`.devcontainer/devcontainer.json`](./.devcontainer/devcontainer.json) (build sẵn bản `--release`, cài sẵn `cloudflared` + `ngrok`, tự mở cổng `3080` Public và tự chạy `./start.sh --bg` mỗi khi Codespace khởi động nếu đã có `.env`):
+
+1. Mở repo trên GitHub → bấm **Code → Codespaces → Create codespace on main**.
+2. Nâng thời gian chờ ngủ của Codespaces lên tối đa (`240 phút` / 4 giờ) tại **GitHub Profile → Settings → Codespaces → Default idle timeout** *(lưu ý nền tảng GitHub vẫn giới hạn chạy liên tục tối đa 12 giờ trước khi tự dừng dù đang ở gói Pro)*.
+3. Tạo file `.env` trong Codespace (đặt `VAULT_PIN` mới và điền `NGROK_AUTHTOKEN` + `NGROK_DOMAIN` hoặc `CF_TUNNEL_TOKEN`):
    ```bash
    cat << 'EOF' > .env
    PORT=3080
@@ -53,11 +56,11 @@ Repo đã cấu hình sẵn [Dockerfile](./Dockerfile) (`port 7860`) và metadat
    NGROK_DOMAIN=ten-cua-ban.ngrok-free.app
    EOF
    ```
-3. Chạy:
+4. Chạy ở chế độ nền kèm watchdog tự khởi động lại nếu rớt tunnel/server:
    ```bash
-   ./start.sh
+   ./start.sh --bg
    ```
-   Terminal sẽ in đồng thời link **Ngrok Static Domain (`https://...`)** (không bị chặn proxy như Box sandbox) và link **GitHub Codespaces (`https://<codespace>-3080.app.github.dev`)**.
+   Terminal sẽ in ngay link **Ngrok Static Domain (`https://...`)** lẫn link **GitHub Codespaces (`https://<codespace>-3080.app.github.dev`)**. Token đăng nhập PIN được lưu bền vững vào `data/sessions.json` nên trình duyệt không phải nhập lại PIN khi server khởi động lại (trừ khi bạn đổi `VAULT_PIN`).
 
 ---
 

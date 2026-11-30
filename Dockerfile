@@ -23,3 +23,4 @@ ENV VAULT_STATIC_DIR=/home/user/app/static
 EXPOSE 7860
 
 CMD ["./lumen_vault_3d"]
+

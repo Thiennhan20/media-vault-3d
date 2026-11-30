@@ -59,6 +59,25 @@ fn parses_http_byte_ranges_correctly() {
 }
 
 #[tokio::test]
+async fn persisted_pin_tokens_survive_restart_until_pin_changes() {
+    let dir = TempTestDir::new();
+    let sessions_path = dir.0.join("data/sessions.json");
+
+    let token = {
+        let auth = AuthManager::with_session_file(Some("7788".into()), Some(sessions_path.clone()));
+        auth.unlock("7788").await.expect("unlock succeeds")
+    };
+
+    // Simulated restart with same PIN keeps token valid
+    let auth_restarted = AuthManager::with_session_file(Some("7788".into()), Some(sessions_path.clone()));
+    assert!(auth_restarted.is_valid_token(&token).await);
+
+    // Changing VAULT_PIN invalidates old tokens cleanly
+    let auth_changed = AuthManager::with_session_file(Some("9900".into()), Some(sessions_path));
+    assert!(!auth_changed.is_valid_token(&token).await);
+}
+
+#[tokio::test]
 async fn pin_auth_blocks_unauthenticated_mutations_and_unlocks_flow() {
     let dir = TempTestDir::new();
     let app = make_test_router(&dir, "8899").await;

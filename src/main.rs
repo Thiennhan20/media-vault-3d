@@ -42,16 +42,19 @@ async fn main() {
         .unwrap_or(2048);
     let max_upload_bytes = max_upload_mb.saturating_mul(1024 * 1024);
 
-    let auth = Arc::new(AuthManager::new(std::env::var("VAULT_PIN").ok()));
-    if auth.using_default_pin() {
-        tracing::warn!("VAULT_PIN chưa được đặt; đang dùng mã PIN mặc định '1234'. Hãy đổi trong .env trước khi public!");
-    }
-
     let storage = Arc::new(
         VaultStorage::init(data_dir.clone(), DEFAULT_CHUNK_SIZE_BYTES, max_upload_bytes)
             .await
             .expect("Không thể khởi tạo thư mục lưu trữ"),
     );
+
+    let auth = Arc::new(AuthManager::with_session_file(
+        std::env::var("VAULT_PIN").ok(),
+        Some(data_dir.join("sessions.json")),
+    ));
+    if auth.using_default_pin() {
+        tracing::warn!("VAULT_PIN chưa được đặt; đang dùng mã PIN mặc định '1234'. Hãy đổi trong .env trước khi public!");
+    }
 
     let state = AppState {
         storage,

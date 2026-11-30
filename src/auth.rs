@@ -1,29 +1,51 @@
 use axum::http::{header, HeaderMap};
-use std::collections::HashSet;
-use std::path::Path;
+use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
-/// Manages PIN authentication and issued session bearer tokens.
+const MAX_PERSISTED_TOKENS: usize = 32;
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct PersistedSessions {
+    pin_digest: String,
+    tokens: Vec<String>,
+}
+
+/// Manages PIN authentication and issued session bearer tokens with optional disk persistence.
 pub struct AuthManager {
     pin: String,
+    pin_digest: String,
     using_default_pin: bool,
-    tokens: RwLock<HashSet<String>>,
+    sessions_path: Option<PathBuf>,
+    tokens: RwLock<VecDeque<String>>,
 }
 
 impl AuthManager {
     pub fn new(configured_pin: Option<String>) -> Self {
+        Self::with_session_file(configured_pin, None)
+    }
+
+    pub fn with_session_file(configured_pin: Option<String>, sessions_path: Option<PathBuf>) -> Self {
         let trimmed = configured_pin.unwrap_or_default().trim().to_string();
         let (pin, using_default_pin) = if trimmed.is_empty() {
             ("1234".to_string(), true)
         } else {
             (trimmed, false)
         };
+        let pin_digest = compute_pin_digest(&pin);
+        let restored = sessions_path
+            .as_deref()
+            .map(|p| load_persisted_tokens(p, &pin_digest))
+            .unwrap_or_default();
 
         Self {
             pin,
+            pin_digest,
             using_default_pin,
-            tokens: RwLock::new(HashSet::new()),
+            sessions_path,
+            tokens: RwLock::new(restored),
         }
     }
 
@@ -37,12 +59,24 @@ impl AuthManager {
             return None;
         }
         let token = format!("lv3d_{}", Uuid::new_v4().simple());
-        self.tokens.write().await.insert(token.clone());
+        let snapshot = {
+            let mut guard = self.tokens.write().await;
+            guard.push_back(token.clone());
+            while guard.len() > MAX_PERSISTED_TOKENS {
+                guard.pop_front();
+            }
+            guard.iter().cloned().collect::<Vec<_>>()
+        };
+
+        if let Some(ref path) = self.sessions_path {
+            let _ = save_persisted_tokens(path, &self.pin_digest, &snapshot).await;
+        }
         Some(token)
     }
 
     pub async fn is_valid_token(&self, token: &str) -> bool {
-        self.tokens.read().await.contains(token)
+        let guard = self.tokens.read().await;
+        guard.iter().any(|existing| existing == token)
     }
 }
 
@@ -65,6 +99,48 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
+fn compute_pin_digest(pin: &str) -> String {
+    // Deterministic 64-bit FNV-1a digest solely to invalidate saved sessions if VAULT_PIN changes.
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in pin.as_bytes() {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
+}
+
+fn load_persisted_tokens(path: &Path, expected_digest: &str) -> VecDeque<String> {
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return VecDeque::new();
+    };
+    let Ok(parsed) = serde_json::from_str::<PersistedSessions>(&raw) else {
+        return VecDeque::new();
+    };
+    if parsed.pin_digest != expected_digest {
+        return VecDeque::new();
+    }
+    parsed.tokens.into_iter().collect()
+}
+
+async fn save_persisted_tokens(
+    path: &Path,
+    pin_digest: &str,
+    tokens: &[String],
+) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    let payload = PersistedSessions {
+        pin_digest: pin_digest.to_string(),
+        tokens: tokens.to_vec(),
+    };
+    let json = serde_json::to_string_pretty(&payload)?;
+    let tmp = path.with_extension("json.tmp");
+    tokio::fs::write(&tmp, json.as_bytes()).await?;
+    tokio::fs::rename(&tmp, path).await?;
+    Ok(())
+}
+
 /// Loads simple KEY=VALUE lines from `.env` without overriding existing environment variables.
 pub fn load_dotenv_file(path: &Path) {
     let Ok(contents) = std::fs::read_to_string(path) else {
@@ -85,4 +161,3 @@ pub fn load_dotenv_file(path: &Path) {
         }
     }
 }
-

@@ -9,6 +9,7 @@
     }
   },
   "postCreateCommand": "bash .devcontainer/setup.sh",
+  "postStartCommand": "bash -lc 'if [ -f .env ]; then chmod +x start.sh && ./start.sh --bg; fi'",
   "postAttachCommand": "if [ -n \"$CODESPACE_NAME\" ] && command -v gh >/dev/null 2>&1; then gh codespace ports visibility 3080:public -c \"$CODESPACE_NAME\" >/dev/null 2>&1 || true; fi",
   "customizations": {
     "vscode": {
